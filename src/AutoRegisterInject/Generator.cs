@@ -1,4 +1,5 @@
 ﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using System.Linq;
@@ -79,12 +80,14 @@ public class Generator : IIncrementalGenerator
             .SelectMany(static (interfaces, _) => interfaces)
             .Collect();
 
-        var assemblyName = initialisationContext.CompilationProvider
-            .Select(static (compilation, _) => compilation.AssemblyName);
+        var registrationOptions = initialisationContext.CompilationProvider
+            .Select(static (compilation, _) => (
+                compilation.AssemblyName,
+                SupportsNullable: compilation is CSharpCompilation { LanguageVersion: >= LanguageVersion.CSharp8 }));
 
         initialisationContext.RegisterSourceOutput(
-            assemblyName.Combine(autoRegisters),
-            static (sourceContext, source) => Execute(source.Left, source.Right, sourceContext));
+            registrationOptions.Combine(autoRegisters),
+            static (sourceContext, source) => Execute(source.Left.AssemblyName, source.Left.SupportsNullable, source.Right, sourceContext));
 
         initialisationContext.RegisterSourceOutput(autoInterfaces, static (sourceContext, interfaces) =>
         {
@@ -449,7 +452,11 @@ public class Generator : IIncrementalGenerator
             .ToImmutableArray();
     }
 
-    private static void Execute(string assemblyName, ImmutableArray<AutoRegisteredClass> classes, SourceProductionContext context)
+    private static void Execute(
+        string assemblyName,
+        bool supportsNullable,
+        ImmutableArray<AutoRegisteredClass> classes,
+        SourceProductionContext context)
     {
         var assemblyNameForMethod = assemblyName
             .Replace(".", string.Empty)
@@ -468,7 +475,10 @@ public class Generator : IIncrementalGenerator
 
         var indent = new string(' ', 8);
         var formatted = string.Join("\r\n" + indent, registrations);
-        var output = SourceConstants.GENERATE_CLASS_SOURCE.Replace("{0}", assemblyNameForMethod).Replace("{1}", formatted);
+        var output = SourceConstants.GENERATE_CLASS_SOURCE
+            .Replace("{nullable}", supportsNullable ? "#nullable enable\r\n" : string.Empty)
+            .Replace("{0}", assemblyNameForMethod)
+            .Replace("{1}", formatted);
         context.AddSource("AutoRegisterInject.ServiceCollectionExtension.g.cs", SourceText.From(output, Encoding.UTF8));
         return;
 

@@ -57,6 +57,11 @@ namespace AutoRegisterInject.IntegrationTest.Project1
 
     }
 
+    public interface IHandler<TRequest, TResult> { }
+
+    [RegisterTransient]
+    public class NullableResultHandler : IHandler<int, string?> { }
+
     [RegisterTransient]
     public class TransientTest
     {
